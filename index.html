@@ -402,8 +402,8 @@ let charts = {};
 const ORG = [
   { name: '王孟', leaders: ['王孟', '刘静'], subs: [
     { name: '刘静', key: '刘静', ops: ['鲁伊雯', '杨玉洁', '陈佳', '刘秋芬', '项任娸', '孟杨', '薛岭', '章晓东', '董崇阳', '骆朝杨', '余念情', '洪芷晴'], subs: [
-      { name: '母婴专项', key: '刘静', ops: ['骆朝杨', '余念情', '雷嘉仪'] },
-      { name: '常规消费品', key: '刘静', ops: ['鲁伊雯', '杨玉洁', '陈佳', '刘秋芬', '项任娸', '孟杨', '薛岭', '章晓东', '董崇阳', '洪芷晴'] }
+      { name: '母婴专项', key: '刘静', ops: ['余念情', '雷嘉仪'] },
+      { name: '常规消费品', key: '刘静', ops: ['鲁伊雯', '杨玉洁', '陈佳', '刘秋芬', '项任娸', '孟杨', '薛岭', '章晓东', '董崇阳', '骆朝杨', '洪芷晴'] }
     ]},
     { name: '上海综合行业', key: '王孟', ops: ['董崇阳', '李露露', '陈瑶瑶', '高嘉雯', '郑晓宇'] },
     { name: '上海支付宝', key: '王孟', ops: ['刘云杰'] }
@@ -768,9 +768,11 @@ const TG_EXCLUDE = ['钱世豪'];
 /* 月中入职 / 离职的目标折算（统一按 30 天口径）
    - 离职：离职当月目标 = 月目标 × 在职天数 / 30
    - 入职：前 3 个月目标按正常的一半，入职当月再按剩余天数 / 30 折算
-   例：敖丽 2026-11-06 离职 → 210万 × 6/30 = 42万
+   例：骆朝杨 2026-11-03 离职 → 150万 × 3/30 = 15万
+       高嘉雯 2026-11-06 离职 → 180万 × 6/30 = 36万
+       敖丽 2026-11-06 离职 → 210万 × 6/30 = 42万
        佘君浩 2026-11-05 入职 → 210万 × 50% × 26/30 = 91万 */
-const LEFT_DATE = { '敖丽': '2026-11-06', '骆朝杨': '2026-11-03' };
+const LEFT_DATE = { '敖丽': '2026-11-06', '骆朝杨': '2026-11-03', '高嘉雯': '2026-11-06' };
 const NEW_HIRE_DATE = { '佘君浩': '2026-11-05' };
 const NEW_HIRE_HALF_MONTHS = 3;
 const NEW_HIRE_HALF_RATIO = 0.5;
@@ -779,6 +781,8 @@ function monthIdx(ym) { const p = ym.split('-').map(Number); return p[0] * 12 + 
 
 function adjustTarget(op, m, tgt) {
   if (!tgt || !m) return tgt;
+  // 佘君浩 11 月：11/5 起实际工作 26 天，按 7 万/天 = 182 万（不按半月折算）
+  if (op === '佘君浩' && m === '2026-11') return tgt * 26 / 30;
   let out = tgt;
   const nd = NEW_HIRE_DATE[op];
   if (nd && monthIdx(m) < monthIdx(nd.slice(0, 7))) return 0;   // 入职前不设目标
@@ -921,13 +925,25 @@ function timeProgress() {
   return { pct, label };
 }
 
-/* 在编运营人数（与参考看板一致：这几个组按「组+月份」的在编人数，其余用实际出现人数） */
-const HEADCOUNT = {
-  '王孟': { '2026-06': 13, '2026-07': 10, '2026-08': 9, _: 11 },
-  '钱世豪': { '2026-09': 8, '2026-10': 8, _: 9 },
-  '张远祥': { '2026-06': 2, _: 3 },
-  '王孟/刘静': { '2026-07': 7, '2026-08': 6, _: 8 }
+/* 当月在编人数：按该组当月实际有数据的运营动态计算，入职/离职自然体现在有无记录；
+   刘静、夏玲欢虽不负责运营账号，仍各算 1 个人效，分别计入其所在小组。 */
+/* 不带运营账号但算完整人效的成员：刘静在刘静组及王孟大组、夏玲欢在夏玲欢组及钱世豪大组均计入 */
+const VIRTUAL_GROUP_MEMBERS = {
+  '王孟/刘静': ['刘静'],
+  '王孟': ['刘静'],
+  '钱世豪/夏玲欢': ['夏玲欢'],
+  '钱世豪': ['夏玲欢']
 };
+function groupOps(sel, m) {
+  const excl = sel === '__all' ? TG_EXCLUDE_ALL : (sel.split('/')[0] === '钱世豪' ? TG_EXCLUDE : []);
+  const rs = nodeRecords(sel).filter(r => !m || r.日期.startsWith(m));
+  const ops = uniq(rs.map(r => r.账户操作人).filter(o => o && o !== '/' && excl.indexOf(o) < 0));
+  if (!state.op) (VIRTUAL_GROUP_MEMBERS[sel] || []).forEach(op => {
+    if (ops.indexOf(op) < 0) ops.push(op);
+  });
+  return ops;
+}
+function groupHeadcount(sel, m) { return groupOps(sel, m).length; }
 
 /* 组长/小组的人效目标（万/人/天），与参考看板一致 */
 const LEADER_TARGET = { '王孟': 6, '钱世豪': 7, '张远祥': 5 };
@@ -955,8 +971,7 @@ function renderKpis(d, dates, ops, total) {
   const excl = state.group === '__all' ? TG_EXCLUDE_ALL : (state.group.split('/')[0] === '钱世豪' ? TG_EXCLUDE : []);
   const actual = uniq(d.map(r => r.账户操作人).filter(o => excl.indexOf(o) < 0));
   const m = state.month || '';
-  const hc = HEADCOUNT[state.group];
-  const opCount = state.group === '__all' ? actual.length : (hc ? (hc[m] || hc._) : actual.length);
+  const opCount = state.group === '__all' ? actual.length : groupHeadcount(state.group, m);
   const tp = timeProgress();
   const tgt = groupTarget(state.group, m);
 
@@ -973,7 +988,33 @@ function renderKpis(d, dates, ops, total) {
     ? uniq(mRecs.map(r => r.账户操作人).filter(o => excl.indexOf(o) < 0)).length
     : opCount;
   const perCap = (capHead && mDays) ? mTotal / capHead / mDays / 10000 : null;   // 万/人/天
-  const rate = (perCap != null && tgt) ? perCap / tgt * 100 : null;
+  /* 总体达成率 = 当前筛选范围总消耗 ÷ 该范围组员实际目标合计
+     实际目标已按入职/离职、单月特例折算，与下方「运营目标及达成情况」表口径一致 */
+  const tmap = tmapFor(m);
+  const targetOps = actual.slice();
+  if (!state.op) (VIRTUAL_GROUP_MEMBERS[state.group] || []).forEach(op => {
+    if (targetOps.indexOf(op) < 0) targetOps.push(op);
+  });
+  let actualTargetTotal = 0;
+  targetOps.forEach(op => {
+    let t = tmap[op] || TARGET_MAPS.default[op] || 0;
+    // 王孟大组按 6 万/人/天口径：刘静虽不带账号也算 1 个人效，月目标 6万×30 = 180 万
+    if (state.group === '王孟' && op === '刘静') t = 60000 * 30;
+    if (OCT_ONLY_OPS.indexOf(op) >= 0 && m && m < '2026-10') t = 0;
+    if (NOV_ONLY_OPS.indexOf(op) >= 0 && m && m < '2026-11') t = 0;
+    if (!m) {
+      const at = allMonthsTarget(op);
+      if (at != null) t = at;
+    } else {
+      t = adjustTarget(op, m, t);
+    }
+    actualTargetTotal += t;
+  });
+  /* 王孟大组 11 月：10 个满月人效(6万/人/天) + 骆朝杨 3 天 + 高嘉雯 6 天 */
+  if (state.group === '王孟' && m === '2026-11') {
+    actualTargetTotal = 60000 * 10 * 30 + 60000 * 3 + 60000 * 6;
+  }
+  const rate = actualTargetTotal > 0 ? total / actualTargetTotal * 100 : null;
 
   /* 有目标：上行=人效与进度，下行=规模指标；无目标（汇总/未设目标的组）：单行 5 卡 */
   const cTgt = {
