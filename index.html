@@ -402,10 +402,11 @@ let charts = {};
 const ORG = [
   { name: '王孟', leaders: ['王孟', '刘静'], subs: [
     { name: '刘静', key: '刘静', ops: ['鲁伊雯', '杨玉洁', '陈佳', '刘秋芬', '项任娸', '孟杨', '薛岭', '章晓东', '董崇阳', '骆朝杨', '余念情', '洪芷晴'], subs: [
-      { name: '母婴专项', key: '刘静', ops: ['余念情', '雷嘉仪'] },
+      { name: '余念情', key: '刘静', ops: ['余念情', '雷嘉仪'] },
       { name: '常规消费品', key: '刘静', ops: ['鲁伊雯', '杨玉洁', '陈佳', '刘秋芬', '项任娸', '孟杨', '薛岭', '章晓东', '董崇阳', '骆朝杨', '洪芷晴'] }
     ]},
-    { name: '上海综合行业', key: '王孟', ops: ['董崇阳', '李露露', '陈瑶瑶', '高嘉雯', '郑晓宇'] },
+    /* 原上海综合行业组已删除，改为侯新宇组 */
+    { name: '侯新宇', key: '王孟', ops: ['董崇阳', '李露露', '陈瑶瑶', '高嘉雯', '郑晓宇'] },
     { name: '上海支付宝', key: '王孟', ops: ['刘云杰'] }
   ]},
   { name: '钱世豪', leaders: ['钱世豪'], subs: [
@@ -438,7 +439,7 @@ function matchNode(node, pathArr, op, leader) {
   if (node.key && node.key === leader && (node.ops || []).indexOf(op) >= 0) return p;
   return null;
 }
-function computePath(op, leader) {
+function computePath(op, leader, month) {
   for (let i = 0; i < ORG.length; i++) {
     const big = ORG[i];
     const hit = matchNode(big, [], op, leader);
@@ -448,9 +449,10 @@ function computePath(op, leader) {
   return ['未归属'];
 }
 function recPath(r) {
-  const k = (r.账户操作人 || '') + '\u0001' + (r.盟效运营组 || '');
+  const m = r.日期 ? r.日期.slice(0, 7) : '';
+  const k = (r.账户操作人 || '') + '\u0001' + (r.盟效运营组 || '') + '\u0001' + m;
   let p = PATH_CACHE.get(k);
-  if (!p) { p = computePath(r.账户操作人, r.盟效运营组); PATH_CACHE.set(k, p); }
+  if (!p) { p = computePath(r.账户操作人, r.盟效运营组, m); PATH_CACHE.set(k, p); }
   return p;
 }
 function nodeRecords(sel) {
@@ -934,11 +936,17 @@ const VIRTUAL_GROUP_MEMBERS = {
   '钱世豪/夏玲欢': ['夏玲欢'],
   '钱世豪': ['夏玲欢']
 };
+/* 侯新宇自 2026-12 起带组，等级同刘静，也算 1 个人效（含王孟大组） */
+function virtualMembers(sel, m) {
+  const out = (VIRTUAL_GROUP_MEMBERS[sel] || []).slice();
+  if (m && m >= '2026-12' && (sel === '王孟/侯新宇' || sel === '王孟')) out.push('侯新宇');
+  return out;
+}
 function groupOps(sel, m) {
   const excl = sel === '__all' ? TG_EXCLUDE_ALL : (sel.split('/')[0] === '钱世豪' ? TG_EXCLUDE : []);
   const rs = nodeRecords(sel).filter(r => !m || r.日期.startsWith(m));
   const ops = uniq(rs.map(r => r.账户操作人).filter(o => o && o !== '/' && excl.indexOf(o) < 0));
-  if (!state.op) (VIRTUAL_GROUP_MEMBERS[sel] || []).forEach(op => {
+  if (!state.op) virtualMembers(sel, m).forEach(op => {
     if (ops.indexOf(op) < 0) ops.push(op);
   });
   return ops;
@@ -947,7 +955,7 @@ function groupHeadcount(sel, m) { return groupOps(sel, m).length; }
 
 /* 组长/小组的人效目标（万/人/天），与参考看板一致 */
 const LEADER_TARGET = { '王孟': 6, '钱世豪': 7, '张远祥': 5 };
-const SUB_TARGET = { '刘静': 5, '母婴专项': 5, '常规消费品': 5, '夏玲欢': 7, '大客一': 7 };
+const SUB_TARGET = { '刘静': 5, '余念情': 5, '常规消费品': 5, '夏玲欢': 7, '大客一': 7 };
 function groupTarget(sel, month) {
   if (!sel || sel === '__all') return null;
   const parts = sel.split('/');
@@ -992,14 +1000,15 @@ function renderKpis(d, dates, ops, total) {
      实际目标已按入职/离职、单月特例折算，与下方「运营目标及达成情况」表口径一致 */
   const tmap = tmapFor(m);
   const targetOps = actual.slice();
-  if (!state.op) (VIRTUAL_GROUP_MEMBERS[state.group] || []).forEach(op => {
+  if (!state.op) virtualMembers(state.group, m).forEach(op => {
     if (targetOps.indexOf(op) < 0) targetOps.push(op);
   });
   let actualTargetTotal = 0;
   targetOps.forEach(op => {
     let t = tmap[op] || TARGET_MAPS.default[op] || 0;
-    // 王孟大组按 6 万/人/天口径：刘静虽不带账号也算 1 个人效，月目标 6万×30 = 180 万
+    // 6 万/人/天口径下不带账号的管理者：刘静（王孟大组）、侯新宇（2026-12 起）
     if (state.group === '王孟' && op === '刘静') t = 60000 * 30;
+    if (op === '侯新宇') t = 60000 * 30;
     if (OCT_ONLY_OPS.indexOf(op) >= 0 && m && m < '2026-10') t = 0;
     if (NOV_ONLY_OPS.indexOf(op) >= 0 && m && m < '2026-11') t = 0;
     if (!m) {
