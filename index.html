@@ -440,6 +440,10 @@ function matchNode(node, pathArr, op, leader) {
   return null;
 }
 function computePath(op, leader, month) {
+  /* 陈瑶瑶/董崇阳/郑晓宇自 12 月起组长字段由王孟改为侯新宇，两种写法都归侯新宇组 */
+  if (['陈瑶瑶', '董崇阳', '郑晓宇'].indexOf(op) >= 0 && (leader === '王孟' || leader === '侯新宇')) {
+    return ['王孟', '侯新宇'];
+  }
   for (let i = 0; i < ORG.length; i++) {
     const big = ORG[i];
     const hit = matchNode(big, [], op, leader);
@@ -773,8 +777,9 @@ const TG_EXCLUDE = ['钱世豪'];
    例：骆朝杨 2026-11-03 离职 → 150万 × 3/30 = 15万
        高嘉雯 2026-11-06 离职 → 180万 × 6/30 = 36万
        敖丽 2026-11-06 离职 → 210万 × 6/30 = 42万
+       邱芬 2026-12-07 离职 → 210万 × 7/30 = 49万
        佘君浩 2026-11-05 入职 → 210万 × 50% × 26/30 = 91万 */
-const LEFT_DATE = { '敖丽': '2026-11-06', '骆朝杨': '2026-11-03', '高嘉雯': '2026-11-06' };
+const LEFT_DATE = { '敖丽': '2026-11-06', '骆朝杨': '2026-11-03', '高嘉雯': '2026-11-06', '邱芬': '2026-12-07' };
 const NEW_HIRE_DATE = { '佘君浩': '2026-11-05' };
 const NEW_HIRE_HALF_MONTHS = 3;
 const NEW_HIRE_HALF_RATIO = 0.5;
