@@ -407,7 +407,8 @@ const ORG = [
     ]},
     /* 原上海综合行业组已删除，改为侯新宇组 */
     { name: '侯新宇', key: '王孟', ops: ['董崇阳', '李露露', '陈瑶瑶', '高嘉雯', '郑晓宇'] },
-    { name: '上海支付宝', key: '王孟', ops: ['刘云杰'] }
+    /* 原上海支付宝组改为刘云杰组，新增陈海龙 */
+    { name: '刘云杰', key: '王孟', ops: ['刘云杰', '陈海龙'] }
   ]},
   { name: '钱世豪', leaders: ['钱世豪'], subs: [
     { name: '夏玲欢', key: '钱世豪', ops: ['夏玲欢', '李沙', '邱芬', '敖丽', '佘君浩'] },
@@ -768,6 +769,7 @@ const TARGET_MAPS = {
 };
 const OCT_ONLY_OPS = ['骆朝杨', '余念情', '高嘉雯'];   // 2026-10 才入职，目标从10月起算
 const NOV_ONLY_OPS = ['雷嘉仪'];                        // 2026-11 才有目标，目标从11月起算
+const TARGET_TBD = new Set(['陈海龙']);                 // 新增组员目标待定，表格显示「待定」
 const TG_EXCLUDE_ALL = ['钱世豪', '刘艳', '彭静'];      // 汇总视图不计入（管理/非运营岗）
 const TG_EXCLUDE = ['钱世豪'];
 
@@ -849,6 +851,13 @@ function renderTargets(d, dates) {
 
   const per = new Map();
   d.forEach(r => per.set(r.账户操作人, (per.get(r.账户操作人) || 0) + (+r.消耗 || 0)));
+  // 目标待定的新组员即使暂无消耗，也要在所属组的目标表中显示
+  if (!state.op || TARGET_TBD.has(state.op)) {
+    TARGET_TBD.forEach(op => {
+      const show = state.group === '王孟/刘云杰' || state.group === '王孟' || state.group === '__all';
+      if (show && (!m || m >= '2026-12') && !per.has(op)) per.set(op, 0);
+    });
+  }
 
   const rows = [];
   per.forEach((total, op) => {
@@ -862,7 +871,8 @@ function renderTargets(d, dates) {
     } else {
       tgt = adjustTarget(op, m, tgt);
     }
-    rows.push({ op, total, tgt, rate: tgt > 0 ? total / tgt * 100 : 0 });
+    if (TARGET_TBD.has(op)) tgt = null;
+    rows.push({ op, total, tgt, rate: (tgt != null && tgt > 0) ? total / tgt * 100 : 0 });
   });
   rows.sort((a, b) => b.rate - a.rate || b.total - a.total);
 
@@ -870,14 +880,14 @@ function renderTargets(d, dates) {
   const fmtN = n => Math.round(n).toLocaleString('en-US');
   wrap.innerHTML = '<table class="tg-table"><tr><th>运营人员</th><th>目标消耗</th><th>实际消耗</th><th>达成率</th><th>进度</th></tr>' +
     rows.map(e => {
-      const bar = e.tgt > 0
+      const bar = (e.tgt != null && e.tgt > 0)
         ? '<div class="tg-bar"><i style="width:' + Math.min(100, e.rate) + '%;background:' +
           (e.rate >= 100 ? '#52c41a' : e.rate >= 50 ? '#faad14' : '#ff4d4f') + '"></i></div>'
         : '<div class="tg-bar"><i style="width:0%"></i></div>';
       return '<tr><td class="op-nm"><b>' + esc(e.op) + '</b></td>' +
-        '<td class="num">' + fmtN(e.tgt) + '</td>' +
+        '<td class="num">' + (e.tgt == null ? '待定' : fmtN(e.tgt)) + '</td>' +
         '<td class="num">' + fmtN(e.total) + '</td>' +
-        '<td class="num">' + Math.round(e.rate) + '%</td>' +
+        '<td class="num">' + (e.tgt == null ? '—' : Math.round(e.rate) + '%') + '</td>' +
         '<td>' + bar + '</td></tr>';
     }).join('') + '</table>';
 }
@@ -945,6 +955,7 @@ const VIRTUAL_GROUP_MEMBERS = {
 function virtualMembers(sel, m) {
   const out = (VIRTUAL_GROUP_MEMBERS[sel] || []).slice();
   if (m && m >= '2026-12' && (sel === '王孟/侯新宇' || sel === '王孟')) out.push('侯新宇');
+  if (m && m >= '2026-12' && (sel === '王孟/刘云杰' || sel === '王孟')) out.push('陈海龙');
   return out;
 }
 function groupOps(sel, m) {
@@ -964,8 +975,6 @@ const SUB_TARGET = { '刘静': 5, '余念情': 5, '常规消费品': 5, '夏玲�
 function groupTarget(sel, month) {
   if (!sel || sel === '__all') return null;
   const parts = sel.split('/');
-  // 参考看板中这两个小组不展示人效目标
-  if (parts[1] === '上海综合行业' || parts[1] === '上海支付宝') return null;
   let val = null;
   for (let i = parts.length - 1; i >= 0; i--) {
     if (SUB_TARGET[parts[i]] != null) { val = SUB_TARGET[parts[i]]; break; }
@@ -1027,6 +1036,10 @@ function renderKpis(d, dates, ops, total) {
   /* 王孟大组 11 月：10 个满月人效(6万/人/天) + 骆朝杨 3 天 + 高嘉雯 6 天 */
   if (state.group === '王孟' && m === '2026-11') {
     actualTargetTotal = 60000 * 10 * 30 + 60000 * 3 + 60000 * 6;
+  }
+  /* 当月未过完（筛选最新月份且天数 < 30）：按组人效目标 × 人数 × 已过天数计算阶段目标 */
+  if (m && mDays > 0 && mDays < 30 && tgt) {
+    actualTargetTotal = tgt * 10000 * opCount * mDays;
   }
   const rate = actualTargetTotal > 0 ? total / actualTargetTotal * 100 : null;
 
