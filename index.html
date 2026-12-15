@@ -445,6 +445,10 @@ function computePath(op, leader, month) {
   if (['陈瑶瑶', '董崇阳', '郑晓宇'].indexOf(op) >= 0 && (leader === '王孟' || leader === '侯新宇')) {
     return ['王孟', '侯新宇'];
   }
+  /* 刘云杰组：组长字段写王孟或刘云杰都归该组（陈海龙源表写刘云杰） */
+  if ((op === '刘云杰' || op === '陈海龙') && (leader === '王孟' || leader === '刘云杰')) {
+    return ['王孟', '刘云杰'];
+  }
   for (let i = 0; i < ORG.length; i++) {
     const big = ORG[i];
     const hit = matchNode(big, [], op, leader);
